@@ -146,6 +146,38 @@ void mi_theap_collect(mi_theap_t* theap, bool force) mi_attr_noexcept {
   mi_theap_collect_ex(theap, (force ? MI_FORCE : MI_NORMAL));
 }
 
+// Give back the pages the calling thread's theaps hold, when they hold at
+// least `min_pages`: collect the blocks freed into them, free the pages left
+// empty, and abandon every page that still holds a block. An abandoned page
+// with free room is found by the next theap of any thread that needs a page of
+// its size class, and the free of its last block frees it to the arena, whose
+// purge returns it to the OS. The thread keeps its theaps and allocates as
+// before, from pages it finds again. A thread calls it as it goes idle, so the
+// pages its work left partly used are not held by a thread that may not
+// allocate again for a long time. Returns whether it gave the pages back.
+bool mi_thread_release_pages(size_t min_pages) mi_attr_noexcept {
+  mi_theap_t* const theap = _mi_theap_default();
+  if (theap==NULL || !mi_theap_is_initialized(theap)) return false;
+  mi_tld_t* const tld = theap->tld;
+  bool released = false;
+  mi_lock(&tld->theaps_lock) {
+    size_t held = 0;
+    for (mi_theap_t* t = tld->theaps; t != NULL; t = t->tnext) {
+      if (mi_theap_is_initialized(t)) { held += t->page_count; }
+    }
+    if (held > 0 && held >= min_pages) {
+      mi_theap_t* t = tld->theaps;
+      while (t != NULL) {
+        mi_theap_t* const next = t->tnext;
+        if (mi_theap_is_initialized(t)) { _mi_theap_collect_abandon(t); }
+        t = next;
+      }
+      released = true;
+    }
+  }
+  return released;
+}
+
 void mi_collect(bool force) mi_attr_noexcept {
   // cannot really collect process wide, just a theap..
   mi_theap_collect(_mi_theap_default(), force);

@@ -337,6 +337,8 @@ mi_decl_export int    mi_reserve_huge_os_pages_at_ex(size_t pages, int numa_node
 mi_decl_export int    mi_reserve_os_memory_ex(size_t size, bool commit, bool allow_large, bool exclusive, mi_arena_id_t* arena_id) mi_attr_noexcept;
 mi_decl_export bool   mi_manage_os_memory_ex(void* start, size_t size, bool is_committed, bool is_pinned, bool is_zero, int numa_node, bool exclusive, mi_arena_id_t* arena_id) mi_attr_noexcept;
 mi_decl_export bool   mi_arena_contains(mi_arena_id_t arena_id, const void* p);
+mi_decl_export bool   mi_arenas_contain(const void* p) mi_attr_noexcept;
+mi_decl_export bool   mi_arena_slices(size_t index, void** start, size_t* size, size_t* committed, size_t* free_kept, size_t* purge_pending) mi_attr_noexcept;
 
 // Create a heap that only allocates in the specified arena
 mi_decl_nodiscard mi_decl_export mi_heap_t* mi_heap_new_in_arena(mi_arena_id_t arena_id);

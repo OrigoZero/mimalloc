@@ -1333,6 +1333,42 @@ bool _mi_arenas_contain(const void* p) {
   return mi_arenas_contain_ex(p, NULL);
 }
 
+// Is a pointer inside any arena of the calling thread's sub-process, whether
+// or not a page holds it? (`mi_is_in_heap_region` answers only for the slices
+// a page holds.)
+bool mi_arenas_contain(const void* p) mi_attr_noexcept {
+  return _mi_arenas_contain(p);
+}
+
+// The arena at `index` of the calling thread's sub-process: where it starts,
+// its size, and in bytes the slices of it that are committed, the free ones
+// that stay committed for reuse, and the free ones waiting for their purge to
+// decommit them. A count reads each slice's bits as they stand, while other
+// threads may take or free slices. Returns false past the last arena.
+bool mi_arena_slices(size_t index, void** start, size_t* size, size_t* committed, size_t* free_kept, size_t* purge_pending) mi_attr_noexcept {
+  mi_subproc_t* subproc = _mi_subproc();
+  if (index >= mi_arenas_get_count(subproc)) return false;
+  mi_arena_t* arena = mi_atomic_load_ptr_acquire(mi_arena_t, &subproc->arenas[index]);
+  if (arena == NULL) return false;
+  const size_t slice_count = arena->slice_count;
+  size_t committed_count = 0;
+  size_t kept_count = 0;
+  size_t purge_count = 0;
+  for (size_t i = 0; i < slice_count; i++) {
+    if (!mi_bitmap_is_setN(arena->slices_committed, i, 1)) continue;
+    committed_count++;
+    if (!mi_bbitmap_is_setN(arena->slices_free, i, 1)) continue;
+    if (mi_bitmap_is_setN(arena->slices_purge, i, 1)) { purge_count++; }
+    else { kept_count++; }
+  }
+  if (start != NULL) *start = mi_arena_start(arena);
+  if (size != NULL) *size = mi_size_of_slices(slice_count);
+  if (committed != NULL) *committed = mi_size_of_slices(committed_count);
+  if (free_kept != NULL) *free_kept = mi_size_of_slices(kept_count);
+  if (purge_pending != NULL) *purge_pending = mi_size_of_slices(purge_count);
+  return true;
+}
+
 // Is a pointer contained in the given arena area?
 bool mi_arena_contains(mi_arena_id_t arena_id, const void* p) {
   mi_arena_t* arena = _mi_arena_from_id(arena_id);
